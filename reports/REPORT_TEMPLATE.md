@@ -9,7 +9,7 @@
 
 **Базовый тег:** `baseline-v7` (коммит [f152dff7f621426accdf6ddfaf43323a7cd13846c8efc4e0901ddc141ea2036a])
 
-**Репозиторий:** https://github.com/KissOfTheVoid/mlops-hw-3-base
+**Репозиторий:** https://github.com/mirricc/HSE_MLOPS_HW_3
 
 **Дата фиксации критериев выпуска:** 2026-12-11
 
