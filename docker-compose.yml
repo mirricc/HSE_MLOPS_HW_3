@@ -23,10 +23,12 @@ services:
     volumes:
       - qdrant_data:/qdrant/storage
     healthcheck:
-      test: ["CMD-SHELL", "curl -f http://localhost:6333/healthz || exit 1"]
+      test: ["CMD-SHELL", "timeout 1 bash -c 'cat < /dev/null > /dev/tcp/localhost/6333' || exit 1"]
       interval: 5s
       timeout: 5s
       retries: 10
+      start_period: 10s
+
 
   ollama:
     image: ollama/ollama:latest
@@ -69,6 +71,8 @@ services:
       LLM_MODEL: ${LLM_MODEL:-qwen2.5:3b}
       EMBED_MODEL: ${EMBED_MODEL:-nomic-embed-text}
       DATABASE_URL: postgresql://${POSTGRES_USER:-nimbus}:${POSTGRES_PASSWORD:-nimbus}@postgres:5432/${POSTGRES_DB:-nimbus}
+    volumes:
+      - ./data:/app/data:ro
     ports:
       - "8000:8000"
     depends_on:

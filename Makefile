@@ -30,8 +30,11 @@ pull-models:
 	$(COMPOSE) exec -T ollama ollama pull $${LLM_MODEL:-qwen2.5:3b}
 
 seed:
-	@echo "TODO: индексация knowledge.jsonl в Qdrant"
+	$(COMPOSE) run --rm app python seed.py
 
+app-up:
+	$(COMPOSE) --profile app up -d --build app
+	
 test:
 	@echo "TODO: pytest"
 
