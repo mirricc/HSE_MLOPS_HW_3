@@ -1,0 +1,76 @@
+# ---------- секреты и окружение ----------
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# ---------- Python ----------
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+dist/
+*.egg-info/
+.eggs/
+.venv/
+venv/
+env/
+ENV/
+.python-version
+
+# ---------- тесты и покрытие ----------
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+.nox/
+.mypy_cache/
+.ruff_cache/
+
+# ---------- IDE / редакторы ----------
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# ---------- Jupyter ----------
+.ipynb_checkpoints/
+
+# ---------- Docker / volumes (не коммитим данные, они пересоздаются) ----------
+pg_data/
+qdrant_storage/
+ollama_data/
+*.pid
+
+# ---------- артефакты прогонов ----------
+# eval_dev.json, eval_custom.json, load_test.json, traces.jsonl и т.п.
+# не коммитим — они пересоздаются `make eval / eval-custom / load`.
+# Если нужны для отчёта — храните отдельно или добавьте исключения ниже.
+artifacts/*
+!artifacts/.gitkeep
+!artifacts/eval_dev.json
+!artifacts/eval_custom.json
+!artifacts/load_test.json
+!artifacts/eval_traces.json
+# traces.jsonl НЕ коммитим (большой, пересоздаётся)
+
+# ---------- логи ----------
+*.log
+logs/
+
+# ---------- временные файлы ----------
+tmp/
+.tmp/
+*.tmp
+*.bak
+*.orig
+
+# ---------- OS ----------
+*.lnk
