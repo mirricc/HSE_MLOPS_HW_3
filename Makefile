@@ -39,7 +39,11 @@ test:
 	@echo "TODO: pytest"
 
 eval:
-	@echo "TODO: прогон cases_dev.jsonl / cases_eval.jsonl"
+	docker compose --profile app run --rm \
+	  -v "$(PWD)/eval:/app/eval:ro" \
+	  -v "$(PWD)/artifacts:/app/artifacts" \
+	  -e APP_URL=http://app:8000 \
+	  app python /app/eval/run_dev.py
 
 load:
 	@echo "TODO: нагрузочный тест (параллелизм 1/4/8)"
