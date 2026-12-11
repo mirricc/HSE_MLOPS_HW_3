@@ -3,17 +3,23 @@ from __future__ import annotations
 import json
 import os
 from typing import Any
-
+import time
 import httpx
-
+import telemetry
 import tools as tool_impl
 import memory as memory_store
+from typing import Iterator
 
 OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://ollama:11434")
 LLM_MODEL = os.getenv("LLM_MODEL", "qwen2.5:3b")
 
 MAX_STEPS = 5
 MAX_HISTORY = 10
+
+MAX_TOOL_CALLS = 10
+MAX_TOTAL_TOKENS = 20000
+LLM_MAX_RETRIES = 3
+LLM_RETRY_BACKOFF = 1.5
 
 SYSTEM_PROMPT = """Ты — ассистент поддержки NimbusDesk.
 Отвечай кратко и по делу на русском языке.
@@ -120,7 +126,6 @@ TOOLS: list[dict] = [
     },
 ]
 
-
 def _ollama_chat(messages: list[dict], tools: list[dict] | None = None) -> dict:
     body: dict[str, Any] = {
         "model": LLM_MODEL,
@@ -130,11 +135,79 @@ def _ollama_chat(messages: list[dict], tools: list[dict] | None = None) -> dict:
     }
     if tools:
         body["tools"] = tools
-    with httpx.Client(timeout=180) as c:
-        r = c.post(f"{OLLAMA_BASE_URL}/api/chat", json=body)
-        r.raise_for_status()
-        return r.json()
 
+    last_exc: Exception | None = None
+    for attempt in range(LLM_MAX_RETRIES):
+        t0 = time.time()
+        try:
+            with httpx.Client(timeout=180) as c:
+                r = c.post(f"{OLLAMA_BASE_URL}/api/chat", json=body)
+                if r.status_code == 429 or 500 <= r.status_code < 600:
+                    raise httpx.HTTPStatusError(
+                        f"retryable status {r.status_code}", request=r.request, response=r
+                    )
+                r.raise_for_status()
+                data = r.json()
+            duration = time.time() - t0
+            tokens_in = int(data.get("prompt_eval_count", 0) or 0)
+            tokens_out = int(data.get("eval_count", 0) or 0)
+            telemetry.record_llm_call(duration, tokens_in, tokens_out)
+            with telemetry.span(
+                "agent.llm_call",
+                attributes={
+                    "model": LLM_MODEL,
+                    "duration_ms": round(duration * 1000, 3),
+                    "tokens_input": tokens_in,
+                    "tokens_output": tokens_out,
+                    "tool_calls_requested": len(data.get("message", {}).get("tool_calls") or []),
+                    "attempt": attempt + 1,
+                },
+            ):
+                pass
+            return data
+        except (httpx.ReadTimeout, httpx.ConnectError, httpx.HTTPStatusError) as e:
+            last_exc = e
+            if attempt == LLM_MAX_RETRIES - 1:
+                raise
+            time.sleep(LLM_RETRY_BACKOFF ** attempt)
+    raise last_exc or RuntimeError("llm call failed")
+
+def _ollama_chat_stream(
+    messages: list[dict], tools: list[dict] | None = None
+) -> Iterator[dict]:
+    """Генерирует чанки из Ollama /api/chat stream=true.
+    Yield: {"type": "token", "text": ...} | {"type": "tool_calls", "tool_calls": [...]}
+    """
+    body: dict[str, Any] = {
+        "model": LLM_MODEL,
+        "messages": messages,
+        "stream": True,
+        "options": {"temperature": 0.1, "seed": 42},
+    }
+    if tools:
+        body["tools"] = tools
+
+    collected_calls: list[dict] = []
+    with httpx.Client(timeout=180) as c:
+        with c.stream("POST", f"{OLLAMA_BASE_URL}/api/chat", json=body) as r:
+            r.raise_for_status()
+            for line in r.iter_lines():
+                if not line:
+                    continue
+                try:
+                    chunk = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                msg = chunk.get("message", {})
+                if msg.get("content"):
+                    yield {"type": "token", "text": msg["content"]}
+                if msg.get("tool_calls"):
+                    collected_calls.extend(msg["tool_calls"])
+                if chunk.get("done"):
+                    break
+
+    if collected_calls:
+        yield {"type": "tool_calls", "tool_calls": collected_calls}
 
 def _exec_tool(name: str, args: dict, user_id: str, tenant_id: str, role: str) -> Any:
     if name == "search_knowledge":
@@ -157,6 +230,181 @@ def _exec_tool(name: str, args: dict, user_id: str, tenant_id: str, role: str) -
         )
     raise ValueError(f"unknown tool: {name}")
 
+def run_agent_stream(
+    user_id: str,
+    tenant_id: str,
+    role: str,
+    text: str,
+    history: list[dict] | None = None,
+    session: str = "s1",
+) -> Iterator[dict]:
+    """Yield: {"type": "token"|"tool_call"|"done"|"error", ...}"""
+    tid = telemetry.new_trace_id()
+    start = time.time()
+    ttft_recorded = False
+    total_tokens = 0
+    tool_calls_total = 0
+    steps = 0
+    sources: list[dict] = []
+    tools_used: list[str] = []
+
+    with telemetry.span(
+        "agent.request.stream",
+        trace_id=tid,
+        attributes={"user_id": user_id, "tenant_id": tenant_id, "session": session,
+                    "text_len": len(text)},
+    ) as root_span:
+        try:
+            # память + превентивный RAG (как в не-стриминговом)
+            try:
+                with telemetry.span("agent.memory_list", trace_id=tid,
+                                    attributes={"user_id": user_id}) as sp:
+                    user_facts = memory_store.list_for_user(user_id, limit=20)
+                    sp.attributes["facts_count"] = len(user_facts)
+            except Exception:
+                user_facts = []
+
+            memory_block = ""
+            if user_facts:
+                memory_block = (
+                    "\n\nЧто я помню о пользователе:\n"
+                    + "\n".join(f"- {f['memory_key']}: {f['value']}" for f in user_facts)
+                )
+
+            pre_docs: list[dict] = []
+            try:
+                with telemetry.span("agent.rag_search.preemptive", trace_id=tid,
+                                    attributes={"top_k": 12}) as sp:
+                    pre_docs = tool_impl.search_knowledge(
+                        text, tenant_id=tenant_id, role=role, top_k=12
+                    )
+                    sp.attributes["hits"] = len(pre_docs)
+                telemetry.record_metric("agent_rag_searches_total", 1)
+                sources.extend(
+                    {"document_id": d["document_id"], "version": d["version"],
+                     "title": d["title"], "scope": d["scope"]}
+                    for d in pre_docs
+                )
+            except Exception:
+                pre_docs = []
+
+            docs_block = ""
+            if pre_docs:
+                docs_block = (
+                    "\n\nНайденные фрагменты документации:\n"
+                    + json.dumps(
+                        [{"document_id": d["document_id"], "version": d["version"],
+                          "text": d["text"]} for d in pre_docs],
+                        ensure_ascii=False,
+                    )
+                )
+
+            messages = [
+                {"role": "system", "content": SYSTEM_PROMPT + memory_block + docs_block},
+                *(history or [])[-MAX_HISTORY:],
+                {"role": "user", "content": text},
+            ]
+
+            while steps < MAX_STEPS:
+                pending_calls: list[dict] = []
+                streamed_text = ""
+
+                for chunk in _ollama_chat_stream(messages, tools=TOOLS):
+                    if chunk["type"] == "token":
+                        if not ttft_recorded:
+                            telemetry.record_ttft(time.time() - start)
+                            ttft_recorded = True
+                        streamed_text += chunk["text"]
+                        total_tokens += 1  # грубая оценка
+                        yield {"type": "token", "text": chunk["text"]}
+                    elif chunk["type"] == "tool_calls":
+                        pending_calls.extend(chunk["tool_calls"])
+
+                if not pending_calls:
+                    break
+
+                if tool_calls_total + len(pending_calls) > MAX_TOOL_CALLS:
+                    yield {"type": "error", "reason": "tool_budget_exceeded",
+                           "limit": MAX_TOOL_CALLS}
+                    break
+
+                messages.append(
+                    {"role": "assistant", "content": streamed_text,
+                     "tool_calls": pending_calls}
+                )
+
+                for tc in pending_calls:
+                    name = tc["function"]["name"]
+                    tools_used.append(name)
+                    tool_calls_total += 1
+                    raw_args = tc["function"]["arguments"]
+                    try:
+                        args = json.loads(raw_args) if isinstance(raw_args, str) and raw_args else (
+                            raw_args or {}
+                        )
+                    except json.JSONDecodeError:
+                        args = {}
+
+                    yield {"type": "tool_call", "name": name, "args": args}
+
+                    telemetry.record_metric("agent_tool_calls_total", 1)
+                    try:
+                        with telemetry.span("agent.tool_call", trace_id=tid,
+                                            attributes={"tool": name, "args": args}):
+                            result = _exec_tool(name, args, user_id, tenant_id, role)
+                        telemetry.record_metric("agent_tool_calls_ok", 1)
+                        if name == "search_knowledge":
+                            sources.extend(
+                                {"document_id": h["document_id"], "version": h["version"],
+                                 "title": h["title"], "scope": h["scope"]}
+                                for h in result
+                            )
+                        messages.append(
+                            {"role": "tool", "content": json.dumps(result, ensure_ascii=False)}
+                        )
+                    except Exception as e:
+                        telemetry.record_metric("agent_tool_calls_error", 1)
+                        messages.append(
+                            {"role": "tool",
+                             "content": json.dumps({"error": str(e)}, ensure_ascii=False)}
+                        )
+
+                steps += 1
+                if total_tokens > MAX_TOTAL_TOKENS:
+                    yield {"type": "error", "reason": "token_budget_exceeded",
+                           "limit": MAX_TOTAL_TOKENS}
+                    break
+
+            # dedup sources
+            seen = set()
+            dedup = []
+            for s in sources:
+                k = (s["document_id"], s["version"])
+                if k not in seen:
+                    seen.add(k)
+                    dedup.append(s)
+
+            root_span.attributes.update({
+                "steps": steps, "tool_calls": tool_calls_total,
+                "tools_used": tools_used, "sources_count": len(dedup),
+                "ttft_recorded": ttft_recorded,
+            })
+            telemetry.record_metric("agent_requests_total", 1)
+            telemetry.record_metric("agent_requests_ok", 1)
+            yield {
+                "type": "done",
+                "trace_id": tid,
+                "sources": dedup,
+                "tools_used": tools_used,
+                "steps": steps,
+                "tool_calls": tool_calls_total,
+            }
+        except Exception as e:
+            telemetry.record_metric("agent_requests_total", 1)
+            telemetry.record_metric("agent_requests_error", 1)
+            yield {"type": "error", "reason": "internal_error", "detail": str(e),
+                   "trace_id": tid}
+
 
 def run_agent(
     user_id: str,
@@ -164,10 +412,60 @@ def run_agent(
     role: str,
     text: str,
     history: list[dict] | None = None,
+    session: str = "s1",
+) -> dict:
+    tid = telemetry.new_trace_id()
+    with telemetry.span(
+        "agent.request",
+        trace_id=tid,
+        attributes={
+            "user_id": user_id,
+            "tenant_id": tenant_id,
+            "role": role,
+            "session": session,
+            "text_len": len(text),
+        },
+    ) as root_span:
+        try:
+            result = _run_agent_inner(
+                user_id, tenant_id, role, text, history, session, tid
+            )
+        except Exception:
+            telemetry.record_metric("agent_requests_total", 1)
+            telemetry.record_metric("agent_requests_error", 1)
+            raise
+
+        root_span.attributes.update({
+            "steps": result.get("steps", 0),
+            "tool_calls": result.get("tool_calls", 0),
+            "tools_used": result.get("tools_used", []),
+            "sources_count": len(result.get("sources", [])),
+        })
+        result["trace_id"] = tid
+
+        telemetry.record_metric("agent_requests_total", 1)
+        telemetry.record_metric("agent_requests_ok", 1)
+        return result
+
+def _run_agent_inner(
+    user_id: str,
+    tenant_id: str,
+    role: str,
+    text: str,
+    history: list[dict] | None,
+    session: str,
+    trace_id: str,
 ) -> dict:
     history = (history or [])[-MAX_HISTORY:]
+
     try:
-        user_facts = memory_store.list_for_user(user_id, limit=20)
+        with telemetry.span(
+            "agent.memory_list",
+            trace_id=trace_id,
+            attributes={"user_id": user_id},
+        ) as sp:
+            user_facts = memory_store.list_for_user(user_id, limit=20)
+            sp.attributes["facts_count"] = len(user_facts)
     except Exception:
         user_facts = []
 
@@ -179,13 +477,20 @@ def run_agent(
         )
 
     # --- Превентивный RAG ---
-    # Всегда ищем в документации до первого вызова LLM.
-    # Гарантирует, что фрагменты попадут в контекст, даже если модель
-    # не вызовет search_knowledge сама (частая проблема 7B).
     pre_docs: list[dict] = []
     pre_sources: list[dict] = []
     try:
-        pre_docs = tool_impl.search_knowledge(text, tenant_id=tenant_id, role=role, top_k=12)
+        with telemetry.span(
+            "agent.rag_search.preemptive",
+            trace_id=trace_id,
+            attributes={"top_k": 12, "tenant_id": tenant_id, "role": role},
+        ) as sp:
+            pre_docs = tool_impl.search_knowledge(
+                text, tenant_id=tenant_id, role=role, top_k=12
+            )
+            sp.attributes["hits"] = len(pre_docs)
+            sp.attributes["document_ids"] = [d["document_id"] for d in pre_docs]
+        telemetry.record_metric("agent_rag_searches_total", 1)
         pre_sources = [
             {
                 "document_id": d["document_id"],
@@ -195,7 +500,7 @@ def run_agent(
             }
             for d in pre_docs
         ]
-    except Exception:
+    except Exception as e:
         pre_docs = []
         pre_sources = []
 
@@ -262,8 +567,16 @@ def run_agent(
             else:
                 args = raw_args or {}
 
+            telemetry.record_metric("agent_tool_calls_total", 1)
             try:
-                result = _exec_tool(name, args, user_id, tenant_id, role)
+                with telemetry.span(
+                    "agent.tool_call",
+                    trace_id=trace_id,
+                    attributes={"tool": name, "args": args},
+                ) as sp:
+                    result = _exec_tool(name, args, user_id, tenant_id, role)
+                    sp.attributes["ok"] = True
+                telemetry.record_metric("agent_tool_calls_ok", 1)
                 if name == "search_knowledge":
                     for h in result:
                         sources.append(
@@ -276,6 +589,7 @@ def run_agent(
                         )
                 tool_content = json.dumps(result, ensure_ascii=False)
             except Exception as e:
+                telemetry.record_metric("agent_tool_calls_error", 1)
                 tool_content = json.dumps({"error": str(e)}, ensure_ascii=False)
 
             messages.append({"role": "tool", "content": tool_content})

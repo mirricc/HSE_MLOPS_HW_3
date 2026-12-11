@@ -1,0 +1,60 @@
+docker compose --profile app run --rm \
+  -v "/mnt/d/HSE/MLOps/mlops-hw-3-base/eval:/app/eval:ro" \
+  -v "/mnt/d/HSE/MLOps/mlops-hw-3-base/artifacts:/app/artifacts" \
+  -e APP_URL=http://app:8000 \
+  app python /app/eval/load_test.py --total 12
+ Container mlops-hw-3-base-qdrant-1 Running 
+ Container mlops-hw-3-base-ollama-1 Running 
+ Container mlops-hw-3-base-domain-1 Running 
+ Container mlops-hw-3-base-postgres-1 Running 
+ Container mlops-hw-3-base-postgres-1 Waiting 
+ Container mlops-hw-3-base-postgres-1 Healthy 
+ Container mlops-hw-3-base-qdrant-1 Waiting 
+ Container mlops-hw-3-base-ollama-1 Waiting 
+ Container mlops-hw-3-base-domain-1 Waiting 
+ Container mlops-hw-3-base-domain-1 Healthy 
+ Container mlops-hw-3-base-qdrant-1 Healthy 
+ Container mlops-hw-3-base-ollama-1 Healthy 
+ Container mlops-hw-3-base-app-run-a0a718a12cb6 Creating 
+ Container mlops-hw-3-base-app-run-a0a718a12cb6 Created 
+
+=== concurrency=1, total=12 ===
+{
+  "concurrency": 1,
+  "total": 12,
+  "duration_s": 751.68,
+  "rps": 0.016,
+  "ok": 11,
+  "errors": 1,
+  "error_rate": 0.0833,
+  "latency_p50_s": 53.282,
+  "latency_p95_s": 90.039
+}
+
+=== concurrency=4, total=12 ===
+{
+  "concurrency": 4,
+  "total": 12,
+  "duration_s": 360.15,
+  "rps": 0.033,
+  "ok": 1,
+  "errors": 11,
+  "error_rate": 0.9167,
+  "latency_p50_s": 49.231,
+  "latency_p95_s": 49.231
+}
+
+=== concurrency=8, total=12 ===
+{
+  "concurrency": 8,
+  "total": 12,
+  "duration_s": 240.03,
+  "rps": 0.05,
+  "ok": 2,
+  "errors": 10,
+  "error_rate": 0.8333,
+  "latency_p50_s": 119.976,
+  "latency_p95_s": 119.976
+}
+
+saved -> artifacts/load_test.json

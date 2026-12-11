@@ -45,5 +45,17 @@ eval:
 	  -e APP_URL=http://app:8000 \
 	  app python /app/eval/run_dev.py
 
+eval-custom:
+	docker compose --profile app run --rm \
+	  -v "$(PWD)/eval:/app/eval:ro" \
+	  -v "$(PWD)/data:/app/data:ro" \
+	  -v "$(PWD)/artifacts:/app/artifacts" \
+	  -e APP_URL=http://app:8000 \
+	  app python /app/eval/run_dev.py --custom
+
 load:
-	@echo "TODO: нагрузочный тест (параллелизм 1/4/8)"
+	docker compose --profile app run --rm \
+	  -v "$(PWD)/eval:/app/eval:ro" \
+	  -v "$(PWD)/artifacts:/app/artifacts" \
+	  -e APP_URL=http://app:8000 \
+	  app python /app/eval/load_test.py --total 12

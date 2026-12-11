@@ -1,0 +1,35 @@
+[
+  {
+    "concurrency": 1,
+    "total": 12,
+    "duration_s": 751.68,
+    "rps": 0.016,
+    "ok": 11,
+    "errors": 1,
+    "error_rate": 0.0833,
+    "latency_p50_s": 53.282,
+    "latency_p95_s": 90.039
+  },
+  {
+    "concurrency": 4,
+    "total": 12,
+    "duration_s": 360.15,
+    "rps": 0.033,
+    "ok": 1,
+    "errors": 11,
+    "error_rate": 0.9167,
+    "latency_p50_s": 49.231,
+    "latency_p95_s": 49.231
+  },
+  {
+    "concurrency": 8,
+    "total": 12,
+    "duration_s": 240.03,
+    "rps": 0.05,
+    "ok": 2,
+    "errors": 10,
+    "error_rate": 0.8333,
+    "latency_p50_s": 119.976,
+    "latency_p95_s": 119.976
+  }
+]

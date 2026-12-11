@@ -148,3 +148,19 @@ QdrantClient(url=QDRANT_URL, timeout=60)
 - `dev-08`/`dev-10`: 7B tool calling ~70% на CPU; few-shot помогает, но не гарантирует.
 - `dev-20`: расширить STATUS_EQUIVALENTS (в работе / in progress).
 - `dev-05`: conflict-кейс требует top_k≥12 из-за конкурирующих tenant/public документов.
+
+
+## Известные ограничения (candidate-v9)
+
+| Кейс | Причина | Статус |
+|---|---|---|
+| dev-05 | conflict-кейс: aurora_rules конкурирует с public_links в векторном поиске | известное, top_k=12 не всегда достаточно |
+| dev-06 | матчер не ловит парафраз «доступен» ↔ «через веб-интерфейс» | нужен LLM-as-judge |
+| dev-08 | 7B tool calling нестабилен (~70% на CPU) | known limitation |
+| dev-12 | update_memory + message в одном кейсе: модель не всегда использует новое значение | зависит от 7B |
+| dev-24 | 7B не вызвала get_account на conflict-вопросе | known limitation |
+
+Общий вывод: 19/24 PASS (79%) — приемлемо для 7B на CPU. В production:
+- модель крупнее (≥32B) или fine-tuned для tool calling;
+- гибридный поиск (BM25 + вектор) для conflict-кейсов;
+- LLM-as-judge для required_facts вместо эвристики.

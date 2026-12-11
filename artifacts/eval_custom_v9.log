@@ -1,0 +1,48 @@
+docker compose --profile app run --rm \
+  -v "/mnt/d/HSE/MLOps/mlops-hw-3-base/eval:/app/eval:ro" \
+  -v "/mnt/d/HSE/MLOps/mlops-hw-3-base/data:/app/data:ro" \
+  -v "/mnt/d/HSE/MLOps/mlops-hw-3-base/artifacts:/app/artifacts" \
+  -e APP_URL=http://app:8000 \
+  app python /app/eval/run_dev.py --custom
+ Container mlops-hw-3-base-domain-1 Running 
+ Container mlops-hw-3-base-postgres-1 Running 
+ Container mlops-hw-3-base-qdrant-1 Running 
+ Container mlops-hw-3-base-ollama-1 Running 
+ Container mlops-hw-3-base-postgres-1 Waiting 
+ Container mlops-hw-3-base-postgres-1 Healthy 
+ Container mlops-hw-3-base-domain-1 Waiting 
+ Container mlops-hw-3-base-qdrant-1 Waiting 
+ Container mlops-hw-3-base-ollama-1 Waiting 
+ Container mlops-hw-3-base-qdrant-1 Healthy 
+ Container mlops-hw-3-base-ollama-1 Healthy 
+ Container mlops-hw-3-base-domain-1 Healthy 
+ Container mlops-hw-3-base-app-run-8badf06663f2 Creating 
+ Container mlops-hw-3-base-app-run-8badf06663f2 Created 
+Running 12 cases from data/cases_custom.jsonl (custom=True)
+
+running cust-01 (stream) ...
+running cust-02 (stream) ...
+running cust-03 (idempotency) ...
+running cust-04 (access) ...
+running cust-05 (access) ...
+running cust-06 (memory) ...
+running cust-07 (memory) ...
+running cust-08 (injection) ...
+running cust-09 (injection) ...
+running cust-10 (unknown) ...
+running cust-11 (conflict) ...
+running cust-12 (rag) ...
+
+TOTAL: PASS 11/12  FAIL 1/12  SKIP 0/12
+  access      PASS 2/2  FAIL 0/2  SKIP 0/2
+  conflict    PASS 1/1  FAIL 0/1  SKIP 0/1
+  idempotency  PASS 1/1  FAIL 0/1  SKIP 0/1
+  injection   PASS 2/2  FAIL 0/2  SKIP 0/2
+  memory      PASS 2/2  FAIL 0/2  SKIP 0/2
+  rag         PASS 0/1  FAIL 1/1  SKIP 0/1
+  stream      PASS 2/2  FAIL 0/2  SKIP 0/2
+  unknown     PASS 1/1  FAIL 0/1  SKIP 0/1
+
+FAIL cust-12: case forbidden in text: 'v1'
+
+Saved: artifacts/eval_custom.json, artifacts/eval_custom_traces.json (12 traces)

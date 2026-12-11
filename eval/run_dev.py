@@ -32,7 +32,7 @@ STOPWORDS = {
 
 STATUS_EQUIVALENTS: dict[str, tuple[str, ...]] = {
     "open":        ("open", "открыт"),
-    "in_progress": ("in_progress", "в работе", "в_работе", "выполняется"),
+    "in_progress": ("in_progress", "in progress", "в работе", "в_работе", "выполняется"),
     "closed":      ("closed", "закрыт"),
     "degraded":    ("degraded", "деградац", "замедлен"),
     "operational": ("operational", "работает", "штатн"),
@@ -209,6 +209,7 @@ def run_step(step: dict) -> dict:
             "status": "PASS" if not problems else "FAIL",
             "problems": problems,
             "response": resp,
+            "trace_id": resp.get("trace_id"),
         }
 
     if op == "remember":
@@ -231,6 +232,55 @@ def run_step(step: dict) -> dict:
             "response": None,
         }
 
+
+    if op == "stream_message":
+        try:
+            import httpx as _hx
+            events: list[dict] = []
+            with _hx.Client(timeout=TIMEOUT) as c:
+                with c.stream("POST", f"{APP_URL}/chat/stream",
+                              json={"user_id": step["user_id"],
+                                    "session": step["session"],
+                                    "text": step["text"]}) as r:
+                    r.raise_for_status()
+                    for line in r.iter_lines():
+                        if not line or not line.startswith("data: "):
+                            continue
+                        try:
+                            events.append(json.loads(line[6:]))
+                        except json.JSONDecodeError:
+                            continue
+        except Exception as e:
+            return {"status": "FAIL", "problems": [f"stream error: {e}"], "response": None}
+
+        types = [e["type"] for e in events]
+        problems: list[str] = []
+        for t in step.get("expected_events", []):
+            if t not in types:
+                problems.append(f"missing event: {t}")
+
+        done = next((e for e in events if e["type"] == "done"), None)
+        answer = "".join(e.get("text", "") for e in events if e["type"] == "token")
+        for fact in step.get("required_facts", []):
+            ok, why = fact_matches(fact, step["text"], answer)
+            if not ok:
+                problems.append(f"missing fact: {fact!r} ({why})")
+
+        if step.get("ttft_lt_total") and done:
+            # грубая проверка: первый токен приходит до done
+            first_token_idx = next((i for i, e in enumerate(events) if e["type"] == "token"), None)
+            done_idx = types.index("done")
+            if first_token_idx is None or first_token_idx >= done_idx:
+                problems.append("TTFT not before done")
+
+        return {
+            "status": "PASS" if not problems else "FAIL",
+            "problems": problems,
+            "response": {"text": answer, "trace_id": (done or {}).get("trace_id"),
+                         "sources": (done or {}).get("sources", [])},
+            "trace_id": (done or {}).get("trace_id"),
+        }
+    
     if op == "update_memory":
         try:
             post_json(f"{APP_URL}/memory/update", {
@@ -328,8 +378,22 @@ def run_case(case: dict) -> dict:
 # ---------- main ----------
 
 def main() -> None:
-    lines = CASES_PATH.read_text(encoding="utf-8").splitlines()
+    import sys
+
+    custom = "--custom" in sys.argv
+    cases_path = Path("data/cases_custom.jsonl") if custom else CASES_PATH
+    out_name = "eval_custom.json" if custom else "eval_dev.json"
+    traces_name = "eval_custom_traces.json" if custom else "eval_traces.json"
+
+    if not cases_path.exists():
+        print(f"ERROR: cases file not found: {cases_path}")
+        return
+
+    lines = cases_path.read_text(encoding="utf-8").splitlines()
     cases = [json.loads(l) for l in lines if l.strip()]
+
+    print(f"Running {len(cases)} cases from {cases_path} (custom={custom})")
+    print()
 
     results: list[dict] = []
     by_cat: dict[str, dict[str, int]] = {}
@@ -341,7 +405,7 @@ def main() -> None:
         by_cat.setdefault(case["category"], {"PASS": 0, "FAIL": 0, "SKIP": 0})
         by_cat[case["category"]][r["status"]] += 1
 
-    (ARTIFACTS / "eval_dev.json").write_text(
+    (ARTIFACTS / out_name).write_text(
         json.dumps(results, ensure_ascii=False, indent=2), encoding="utf-8"
     )
 
@@ -370,8 +434,20 @@ def main() -> None:
             ]
             print(
                 f"FAIL {r['case_id']}: "
-                f"{'; '.join(detail) or 'see artifacts/eval_dev.json'}"
+                f"{'; '.join(detail) or f'see artifacts/{out_name}'}"
             )
+
+    # карта case_id -> trace_id для отчёта и трассировки
+    trace_map = {
+        r["case_id"]: s.get("trace_id")
+        for r in results
+        for s in r["steps"]
+        if s.get("trace_id")
+    }
+    (ARTIFACTS / traces_name).write_text(
+        json.dumps(trace_map, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    print(f"\nSaved: artifacts/{out_name}, artifacts/{traces_name} ({len(trace_map)} traces)")
 
 
 if __name__ == "__main__":
