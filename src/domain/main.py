@@ -51,9 +51,10 @@ class _State:
         )
 
     def reset(self) -> None:
-        self.load()
         if TICKETS_STORE.exists():
             TICKETS_STORE.unlink()
+        self.idempotency = {}
+        self.load()
 
 
 state = _State()
