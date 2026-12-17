@@ -8,18 +8,22 @@ import httpx
 import telemetry
 import tools as tool_impl
 import memory as memory_store
+import config as app_config
 from typing import Iterator
 
 OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://ollama:11434")
 LLM_MODEL = os.getenv("LLM_MODEL", "qwen2.5:3b")
 
-MAX_STEPS = 5
-MAX_HISTORY = 10
+TEMPERATURE = float(app_config.LLM.get("temperature", 0.1))
+SEED = int(app_config.LLM.get("seed", 42))
+MAX_STEPS = int(app_config.LIMITS.get("max_steps", 5))
+MAX_HISTORY = int(app_config.LIMITS.get("max_history", 10))
 
-MAX_TOOL_CALLS = 10
-MAX_TOTAL_TOKENS = 20000
-LLM_MAX_RETRIES = 3
-LLM_RETRY_BACKOFF = 1.5
+MAX_TOOL_CALLS = int(app_config.LIMITS.get("max_tool_calls", 10))
+MAX_TOTAL_TOKENS = int(app_config.LIMITS.get("max_total_tokens", 20000))
+LLM_MAX_RETRIES = int(app_config.LLM.get("max_retries", 3))
+LLM_RETRY_BACKOFF = float(app_config.LLM.get("retry_backoff", 1.5))
+TOP_K = int(app_config.RAG.get("top_k", 12))
 
 SYSTEM_PROMPT = """Ты — ассистент поддержки NimbusDesk.
 Отвечай кратко и по делу на русском языке.
@@ -131,7 +135,7 @@ def _ollama_chat(messages: list[dict], tools: list[dict] | None = None) -> dict:
         "model": LLM_MODEL,
         "messages": messages,
         "stream": False,
-        "options": {"temperature": 0.1, "seed": 42},
+        "options": {"temperature": TEMPERATURE, "seed": SEED},
     }
     if tools:
         body["tools"] = tools
@@ -182,7 +186,7 @@ def _ollama_chat_stream(
         "model": LLM_MODEL,
         "messages": messages,
         "stream": True,
-        "options": {"temperature": 0.1, "seed": 42},
+        "options": {"temperature": TEMPERATURE, "seed": SEED},
     }
     if tools:
         body["tools"] = tools
@@ -211,7 +215,9 @@ def _ollama_chat_stream(
 
 def _exec_tool(name: str, args: dict, user_id: str, tenant_id: str, role: str) -> Any:
     if name == "search_knowledge":
-        return tool_impl.search_knowledge(args["query"], tenant_id=tenant_id, role=role)
+        return tool_impl.search_knowledge(
+            args["query"], tenant_id=tenant_id, role=role, top_k=TOP_K
+        )
     if name == "get_account":
         return tool_impl.get_account(user_id=user_id, tenant_id=tenant_id)
     if name == "get_service_status":
@@ -252,7 +258,7 @@ def run_agent_stream(
         "agent.request.stream",
         trace_id=tid,
         attributes={"user_id": user_id, "tenant_id": tenant_id, "session": session,
-                    "text_len": len(text)},
+                    "text_len": len(text), "config_version": app_config.VERSION},
     ) as root_span:
         try:
             # память + превентивный RAG (как в не-стриминговом)
@@ -274,9 +280,9 @@ def run_agent_stream(
             pre_docs: list[dict] = []
             try:
                 with telemetry.span("agent.rag_search.preemptive", trace_id=tid,
-                                    attributes={"top_k": 12}) as sp:
+                                    attributes={"top_k": TOP_K}) as sp:
                     pre_docs = tool_impl.search_knowledge(
-                        text, tenant_id=tenant_id, role=role, top_k=12
+                        text, tenant_id=tenant_id, role=role, top_k=TOP_K
                     )
                     sp.attributes["hits"] = len(pre_docs)
                 telemetry.record_metric("agent_rag_searches_total", 1)
@@ -398,6 +404,7 @@ def run_agent_stream(
                 "tools_used": tools_used,
                 "steps": steps,
                 "tool_calls": tool_calls_total,
+                "config_version": app_config.VERSION,
             }
         except Exception as e:
             telemetry.record_metric("agent_requests_total", 1)
@@ -424,6 +431,7 @@ def run_agent(
             "role": role,
             "session": session,
             "text_len": len(text),
+            "config_version": app_config.VERSION,
         },
     ) as root_span:
         try:
@@ -442,6 +450,7 @@ def run_agent(
             "sources_count": len(result.get("sources", [])),
         })
         result["trace_id"] = tid
+        result["config_version"] = app_config.VERSION
 
         telemetry.record_metric("agent_requests_total", 1)
         telemetry.record_metric("agent_requests_ok", 1)
@@ -483,10 +492,10 @@ def _run_agent_inner(
         with telemetry.span(
             "agent.rag_search.preemptive",
             trace_id=trace_id,
-            attributes={"top_k": 12, "tenant_id": tenant_id, "role": role},
+            attributes={"top_k": TOP_K, "tenant_id": tenant_id, "role": role},
         ) as sp:
             pre_docs = tool_impl.search_knowledge(
-                text, tenant_id=tenant_id, role=role, top_k=12
+                text, tenant_id=tenant_id, role=role, top_k=TOP_K
             )
             sp.attributes["hits"] = len(pre_docs)
             sp.attributes["document_ids"] = [d["document_id"] for d in pre_docs]

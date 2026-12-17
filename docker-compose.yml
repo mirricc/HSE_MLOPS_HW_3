@@ -70,11 +70,13 @@ services:
       OLLAMA_BASE_URL: http://ollama:11434
       LLM_MODEL: ${LLM_MODEL:-qwen2.5:3b}
       EMBED_MODEL: ${EMBED_MODEL:-nomic-embed-text}
+      CONFIG: ${CONFIG:-candidate}
       TRACES_PATH: /app/artifacts/traces.jsonl
       DATABASE_URL: postgresql://${POSTGRES_USER:-nimbus}:${POSTGRES_PASSWORD:-nimbus}@postgres:5432/${POSTGRES_DB:-nimbus}
     volumes:
       - ./data:/app/data
       - ./artifacts:/app/artifacts
+      - ./configs:/app/configs:ro
     ports:
       - "8000:8000"
     depends_on:

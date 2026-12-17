@@ -13,6 +13,7 @@ from pydantic import BaseModel
 import memory as memory_store
 import proposals as proposal_store
 import telemetry
+import config as app_config
 from agent import run_agent
 from rag import search as rag_search
 from fastapi.responses import PlainTextResponse, StreamingResponse
@@ -93,6 +94,7 @@ class ChatResponse(BaseModel):
     steps: int = 0
     tool_calls: int = 0
     trace_id: str | None = None
+    config_version: str | None = None
 
 
 # ---------- in-memory сессии ----------
@@ -111,7 +113,7 @@ def _get_identity(user_id: str) -> dict:
 
 @app.get("/health")
 def health() -> dict:
-    return {"status": "ok"}
+    return {"status": "ok", "config_version": app_config.VERSION}
 
 
 @app.get("/metrics", response_class=PlainTextResponse)

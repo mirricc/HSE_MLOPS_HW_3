@@ -1,0 +1,18 @@
+{
+  "version": "candidate",
+  "llm": {
+    "temperature": 0.1,
+    "seed": 42,
+    "max_retries": 3,
+    "retry_backoff": 1.5
+  },
+  "rag": {
+    "top_k": 12
+  },
+  "limits": {
+    "max_steps": 5,
+    "max_history": 10,
+    "max_tool_calls": 10,
+    "max_total_tokens": 20000
+  }
+}

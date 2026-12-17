@@ -11,6 +11,7 @@ import httpx
 
 import os
 APP_URL = os.getenv("APP_URL", "http://localhost:8000")
+CONFIG_NAME = os.getenv("CONFIG") or "candidate"
 ARTIFACTS = Path("artifacts")
 ARTIFACTS.mkdir(exist_ok=True)
 
@@ -62,6 +63,7 @@ async def run_level(concurrency: int, total: int) -> dict:
     p50 = latencies[len(latencies) // 2] if latencies else 0
     p95 = latencies[int(len(latencies) * 0.95)] if latencies else 0
     return {
+        "config": CONFIG_NAME,
         "concurrency": concurrency,
         "total": total,
         "duration_s": round(duration, 2),
@@ -78,19 +80,23 @@ async def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--total", type=int, default=12,
                     help="запросов на уровень (по умолчанию 12)")
+    ap.add_argument("--concurrency", type=int, default=None,
+                    help="уровень параллелизма (по умолчанию 1,4,8)")
     args = ap.parse_args()
 
+    levels = (args.concurrency,) if args.concurrency else (1, 4, 8)
     summary = []
-    for c in (1, 4, 8):
+    for c in levels:
         print(f"\n=== concurrency={c}, total={args.total} ===")
         r = await run_level(c, args.total)
         print(json.dumps(r, indent=2))
         summary.append(r)
 
-    (ARTIFACTS / "load_test.json").write_text(
+    out_name = os.getenv("OUT_NAME") or "load_test.json"
+    (ARTIFACTS / out_name).write_text(
         json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8"
     )
-    print(f"\nsaved -> {ARTIFACTS / 'load_test.json'}")
+    print(f"\nsaved -> {ARTIFACTS / out_name}")
 
 
 if __name__ == "__main__":

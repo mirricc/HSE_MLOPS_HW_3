@@ -1,5 +1,10 @@
 SHELL := /bin/bash
 COMPOSE := docker compose
+CONFIG ?= candidate
+CONCURRENCY ?= 4
+CASES_PATH ?= data/cases_dev.jsonl
+OUT_NAME ?=
+TRACES_NAME ?=
 
 .PHONY: up down clean health seed test eval load pull-models logs ps app-up
 
@@ -48,10 +53,16 @@ test:
 	  app sh -c "pip install -q pytest && pytest -q /app/tests"
 
 eval:
+	CONFIG=$(CONFIG) $(COMPOSE) --profile app up -d --force-recreate app
+	@for i in $$(seq 1 90); do curl -fsS http://localhost:8000/health >/dev/null 2>&1 && break; sleep 1; done
 	docker compose --profile app run --rm \
 	  -v "$(PWD)/eval:/app/eval:ro" \
 	  -v "$(PWD)/artifacts:/app/artifacts" \
 	  -e APP_URL=http://app:8000 \
+	  -e CONFIG=$(CONFIG) \
+	  -e CASES_PATH=$(CASES_PATH) \
+	  -e OUT_NAME=$(if $(OUT_NAME),$(OUT_NAME),eval_$(CONFIG).json) \
+	  -e TRACES_NAME=$(if $(TRACES_NAME),$(TRACES_NAME),eval_traces_$(CONFIG).json) \
 	  app python /app/eval/run_dev.py
 
 eval-custom:
@@ -63,8 +74,12 @@ eval-custom:
 	  app python /app/eval/run_dev.py --custom
 
 load:
+	CONFIG=$(CONFIG) $(COMPOSE) --profile app up -d --force-recreate app
+	@for i in $$(seq 1 90); do curl -fsS http://localhost:8000/health >/dev/null 2>&1 && break; sleep 1; done
 	docker compose --profile app run --rm \
 	  -v "$(PWD)/eval:/app/eval:ro" \
 	  -v "$(PWD)/artifacts:/app/artifacts" \
 	  -e APP_URL=http://app:8000 \
-	  app python /app/eval/load_test.py --total 12
+	  -e CONFIG=$(CONFIG) \
+	  -e OUT_NAME=$(if $(OUT_NAME),$(OUT_NAME),load_$(CONFIG).json) \
+	  app python /app/eval/load_test.py --total 12 --concurrency $(CONCURRENCY)

@@ -14,7 +14,7 @@ except ImportError:
     
 APP_URL = os.getenv("APP_URL", "http://localhost:8000")
 DOMAIN_URL = os.getenv("DOMAIN_URL", "http://localhost:8001")
-CASES_PATH = Path(os.getenv("CASES_PATH", "data/cases_dev.jsonl"))
+CASES_PATH = Path(os.getenv("CASES_PATH") or "data/cases_dev.jsonl")
 ARTIFACTS = Path("artifacts")
 ARTIFACTS.mkdir(exist_ok=True)
 
@@ -382,8 +382,8 @@ def main() -> None:
 
     custom = "--custom" in sys.argv
     cases_path = Path("data/cases_custom.jsonl") if custom else CASES_PATH
-    out_name = "eval_custom.json" if custom else "eval_dev.json"
-    traces_name = "eval_custom_traces.json" if custom else "eval_traces.json"
+    out_name = os.getenv("OUT_NAME") or ("eval_custom.json" if custom else "eval_dev.json")
+    traces_name = os.getenv("TRACES_NAME") or ("eval_custom_traces.json" if custom else "eval_traces.json")
 
     if not cases_path.exists():
         print(f"ERROR: cases file not found: {cases_path}")
