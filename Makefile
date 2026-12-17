@@ -1,13 +1,16 @@
 SHELL := /bin/bash
 COMPOSE := docker compose
 
-.PHONY: up down health seed test eval load pull-models logs ps
+.PHONY: up down clean health seed test eval load pull-models logs ps app-up
 
 up:
-	$(COMPOSE) up -d --build
+	$(COMPOSE) --profile app up -d --build
 
 down:
-	$(COMPOSE) down -v
+	$(COMPOSE) --profile app down
+
+clean:
+	$(COMPOSE) --profile app down -v
 
 ps:
 	$(COMPOSE) ps
@@ -36,7 +39,13 @@ app-up:
 	$(COMPOSE) --profile app up -d --build app
 	
 test:
-	@echo "TODO: pytest"
+	$(COMPOSE) --profile app up -d app
+	@for i in $$(seq 1 90); do curl -fsS http://localhost:8000/health >/dev/null 2>&1 && break; sleep 1; done
+	docker compose --profile app run --rm \
+	  -v "$(PWD)/tests:/app/tests:ro" \
+	  -e APP_URL=http://app:8000 \
+	  -e DOMAIN_URL=http://domain:8001 \
+	  app sh -c "pip install -q pytest && pytest -q /app/tests"
 
 eval:
 	docker compose --profile app run --rm \

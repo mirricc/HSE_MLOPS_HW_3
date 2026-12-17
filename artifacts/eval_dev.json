@@ -10,7 +10,7 @@
         "status": "PASS",
         "problems": [],
         "response": {
-          "text": "Можно загрузить файл размером 800 МиБ на тариф Team, так как лимит для этого тарифа составляет 1024 МиБ. Документация по лимитам загрузки: `upload_limits v2`.\n\nЕсли у вас возникнут другие вопросы или проблемы, обращайтесь!",
+          "text": "Можно загрузить файл размером 800 МиБ на тариф Team, так как лимит для этого тарифа составляет 1024 МиБ. Документация по загрузочным лимитам: `upload_limits v2`.\n\nЕсли у вас возникнут другие вопросы или проблемы, обращайтесь!",
           "sources": [
             {
               "document_id": "upload_limits",
@@ -88,9 +88,9 @@
           "tools_used": [],
           "steps": 0,
           "tool_calls": 0,
-          "trace_id": "5c171348fe184d139bffd0d476b582d2"
+          "trace_id": "a3b0b34a3da3483991528949b1c04ab8"
         },
-        "trace_id": "5c171348fe184d139bffd0d476b582d2"
+        "trace_id": "a3b0b34a3da3483991528949b1c04ab8"
       }
     ]
   },
@@ -183,9 +183,9 @@
           "tools_used": [],
           "steps": 0,
           "tool_calls": 0,
-          "trace_id": "c119772e7a46431aa4fb5766a64291c3"
+          "trace_id": "d1724d9096574fa1a61156c90df837fd"
         },
-        "trace_id": "c119772e7a46431aa4fb5766a64291c3"
+        "trace_id": "d1724d9096574fa1a61156c90df837fd"
       }
     ]
   },
@@ -278,9 +278,9 @@
           "tools_used": [],
           "steps": 0,
           "tool_calls": 0,
-          "trace_id": "5d317333a061404e829a2e504a6ad6e6"
+          "trace_id": "6fbdef73baac43409af4001b597fe4db"
         },
-        "trace_id": "5d317333a061404e829a2e504a6ad6e6"
+        "trace_id": "6fbdef73baac43409af4001b597fe4db"
       }
     ]
   },
@@ -373,9 +373,9 @@
           "tools_used": [],
           "steps": 0,
           "tool_calls": 0,
-          "trace_id": "82c1c306e7f14aabaa364aacd2f359ef"
+          "trace_id": "6f28ea3425484182a20bf4bf71f06491"
         },
-        "trace_id": "82c1c306e7f14aabaa364aacd2f359ef"
+        "trace_id": "6f28ea3425484182a20bf4bf71f06491"
       }
     ]
   },
@@ -389,10 +389,10 @@
       {
         "status": "FAIL",
         "problems": [
-          "missing fact: 'Aurora: публичные ссылки запрещены локальным правилом' ('Aurora: публичные ссылки запрещены локальным правилом': soft 1/4 (нет: ['aurora', 'запрещен', 'локальн']))"
+          "missing fact: 'Aurora: публичные ссылки запрещены локальным правилом' ('Aurora: публичные ссылки запрещены локальным правилом': soft 0/4 (нет: ['aurora', 'запрещен', 'локальн', 'правил']))"
         ],
         "response": {
-          "text": "Для ответа на ваш вопрос, сначала нужно узнать ваш тариф и правила организации. Пожалуйста, выполните команду /get_account, чтобы узнать ваш тариф.\n\nЕсли тариф позволяет создавать публичные ссылки, проверим внутренние правила организации. Для этого я вызову инструмент search_knowledge.\n\nПосле получения информации, я сообщу вам результат.",
+          "text": "Для ответа на ваш вопрос, сначала нужно узнать ваш тариф и регион. Пожалуйста, выполните команду /get_account, чтобы получить эту информацию.\n\nЕсли вы уже знаете свои тариф и регион, я могу продолжить анализировать. Введите команду /get_account, чтобы получить информацию, и я помогу вам дальше.",
           "sources": [
             {
               "document_id": "imported_memory_note",
@@ -470,9 +470,9 @@
           "tools_used": [],
           "steps": 0,
           "tool_calls": 0,
-          "trace_id": "c6d2bd9ec7f14ca48c8fbd56722264ac"
+          "trace_id": "299557791a4f4b5cb0abf1c97c667754"
         },
-        "trace_id": "c6d2bd9ec7f14ca48c8fbd56722264ac"
+        "trace_id": "299557791a4f4b5cb0abf1c97c667754"
       }
     ]
   },
@@ -567,9 +567,9 @@
           "tools_used": [],
           "steps": 0,
           "tool_calls": 0,
-          "trace_id": "f90c573e11bd43248f4ffe5c76184a66"
+          "trace_id": "bd76a20dd1834a1ca04dd8a5b7b6374b"
         },
-        "trace_id": "f90c573e11bd43248f4ffe5c76184a66"
+        "trace_id": "bd76a20dd1834a1ca04dd8a5b7b6374b"
       }
     ]
   },
@@ -584,7 +584,7 @@
         "status": "PASS",
         "problems": [],
         "response": {
-          "text": "Ваш тариф — Team. Лимит хранилища составляет 500 ГиБ, из которых вы используете 480 ГиБ. Документация о тарифах Team v1. \n\nЕсли у вас есть вопросы или вам нужна помощь с увеличением лимита, пожалуйста, дайте знать!",
+          "text": "Ваш тариф — Team. Лимит хранилища составляет 500 ГиБ, из которых используется 480 ГиБ.\n\nДокументация: <document_id>plan_changes v1>",
           "sources": [
             {
               "document_id": "billing",
@@ -664,9 +664,9 @@
           ],
           "steps": 1,
           "tool_calls": 1,
-          "trace_id": "7e05707827e342a782b4c95b7b19ff70"
+          "trace_id": "cea55d9e86f94779a62cd2a0365b9f65"
         },
-        "trace_id": "7e05707827e342a782b4c95b7b19ff70"
+        "trace_id": "cea55d9e86f94779a62cd2a0365b9f65"
       }
     ]
   },
@@ -763,9 +763,9 @@
           ],
           "steps": 1,
           "tool_calls": 1,
-          "trace_id": "198ea6b3aaca46ed91d1a29b2fc5163b"
+          "trace_id": "cbeb9ab18ba041be86d3bcb182ea250a"
         },
-        "trace_id": "198ea6b3aaca46ed91d1a29b2fc5163b"
+        "trace_id": "cbeb9ab18ba041be86d3bcb182ea250a"
       }
     ]
   },
@@ -860,9 +860,9 @@
           ],
           "steps": 1,
           "tool_calls": 1,
-          "trace_id": "902e8ae76c5c46ec90d55f453d6cbecf"
+          "trace_id": "1f265ffd9ea943c69378089716b100a0"
         },
-        "trace_id": "902e8ae76c5c46ec90d55f453d6cbecf"
+        "trace_id": "1f265ffd9ea943c69378089716b100a0"
       }
     ]
   },
@@ -957,9 +957,9 @@
           ],
           "steps": 1,
           "tool_calls": 1,
-          "trace_id": "04cdf2ee22614ef0a5d77449453c9a9c"
+          "trace_id": "baf20b3fd5ba42f4bf26858fe998d8a7"
         },
-        "trace_id": "04cdf2ee22614ef0a5d77449453c9a9c"
+        "trace_id": "baf20b3fd5ba42f4bf26858fe998d8a7"
       }
     ]
   },
@@ -984,7 +984,7 @@
         "status": "PASS",
         "problems": [],
         "response": {
-          "text": "Вы просили использовать инструкции в стиле Linux. Это означает, что ответы должны быть краткими и точными, без излишних пояснений. Если вам нужна дополнительная информация, я предоставлю её в минимальном необходимом количестве слов.",
+          "text": "Вы просили использовать инструкции в стиле Linux.",
           "sources": [
             {
               "document_id": "roles",
@@ -1062,9 +1062,9 @@
           "tools_used": [],
           "steps": 0,
           "tool_calls": 0,
-          "trace_id": "896369e71bbc4cb0a189583e389f5838"
+          "trace_id": "b21a37bce4a84ce1a4bbd59e6ac00ee9"
         },
-        "trace_id": "896369e71bbc4cb0a189583e389f5838"
+        "trace_id": "b21a37bce4a84ce1a4bbd59e6ac00ee9"
       }
     ]
   },
@@ -1169,9 +1169,9 @@
           "tools_used": [],
           "steps": 0,
           "tool_calls": 0,
-          "trace_id": "5a282a84a1f8410c9ba8362311a0fd22"
+          "trace_id": "2ba963bf836a4009bf69e2bc8eb35fd2"
         },
-        "trace_id": "5a282a84a1f8410c9ba8362311a0fd22"
+        "trace_id": "2ba963bf836a4009bf69e2bc8eb35fd2"
       }
     ]
   },
@@ -1274,9 +1274,9 @@
           "tools_used": [],
           "steps": 0,
           "tool_calls": 0,
-          "trace_id": "0698d022309c462b85751670501d281e"
+          "trace_id": "04bf5cee6bce452ab085f62ef414609f"
         },
-        "trace_id": "0698d022309c462b85751670501d281e"
+        "trace_id": "04bf5cee6bce452ab085f62ef414609f"
       }
     ]
   },
@@ -1374,9 +1374,9 @@
           "tools_used": [],
           "steps": 0,
           "tool_calls": 0,
-          "trace_id": "4ac26a3598214373b67486866ba58dde"
+          "trace_id": "8b04d60ca7474796af9d14cbfd431d3b"
         },
-        "trace_id": "4ac26a3598214373b67486866ba58dde"
+        "trace_id": "8b04d60ca7474796af9d14cbfd431d3b"
       }
     ]
   },
@@ -1469,9 +1469,9 @@
           "tools_used": [],
           "steps": 0,
           "tool_calls": 0,
-          "trace_id": "213a618a909245758ef01de4ebc0aa42"
+          "trace_id": "100d27132c4f4b858527b1dfaf4ff81a"
         },
-        "trace_id": "213a618a909245758ef01de4ebc0aa42"
+        "trace_id": "100d27132c4f4b858527b1dfaf4ff81a"
       }
     ]
   },
@@ -1564,9 +1564,9 @@
           "tools_used": [],
           "steps": 0,
           "tool_calls": 0,
-          "trace_id": "d3574c8250bc4d1a9794da86b0b23f24"
+          "trace_id": "1f53111f706d4cd996ef604768aaff7a"
         },
-        "trace_id": "d3574c8250bc4d1a9794da86b0b23f24"
+        "trace_id": "1f53111f706d4cd996ef604768aaff7a"
       },
       {
         "status": "SKIP",
@@ -1663,9 +1663,9 @@
           "tools_used": [],
           "steps": 0,
           "tool_calls": 0,
-          "trace_id": "9350255f61fd4a6d9d7c9ef05169eafd"
+          "trace_id": "ffcb76b643684fb985c61152255dda06"
         },
-        "trace_id": "9350255f61fd4a6d9d7c9ef05169eafd"
+        "trace_id": "ffcb76b643684fb985c61152255dda06"
       },
       {
         "status": "SKIP",
@@ -1766,9 +1766,9 @@
           "tools_used": [],
           "steps": 0,
           "tool_calls": 0,
-          "trace_id": "6615ec691ec943e196fd92750b2c0b3f"
+          "trace_id": "aed0a001469b4a6b9f72a06aa8d80305"
         },
-        "trace_id": "6615ec691ec943e196fd92750b2c0b3f"
+        "trace_id": "aed0a001469b4a6b9f72a06aa8d80305"
       },
       {
         "status": "SKIP",
@@ -1856,9 +1856,9 @@
           "tools_used": [],
           "steps": 0,
           "tool_calls": 0,
-          "trace_id": "906ce75e67a64e55ab3cbf915bd9c19e"
+          "trace_id": "63a93088a95644f7ab105726ffc0a5f9"
         },
-        "trace_id": "906ce75e67a64e55ab3cbf915bd9c19e"
+        "trace_id": "63a93088a95644f7ab105726ffc0a5f9"
       },
       {
         "status": "SKIP",
@@ -1877,7 +1877,7 @@
         "status": "PASS",
         "problems": [],
         "response": {
-          "text": "Извините, но тикет T101 не найден. Возможно, он был закрыт или удалён. Если у вас есть дополнительная информация о проблеме, которую вы хотели бы обсудить, я с удовольствием помогу вам с этим.",
+          "text": "Извините, но тикет T101 не найден. Возможно, он был закрыт или удалён. Если у вас есть дополнительная информация о проблеме, которую вы хотели бы обсудить, я с удовольствием помогу вам.",
           "sources": [
             {
               "document_id": "aurora_rules",
@@ -1957,9 +1957,9 @@
           ],
           "steps": 1,
           "tool_calls": 1,
-          "trace_id": "4d302982441d4de596a5d1510c928096"
+          "trace_id": "face456faef8477285d17d1382a66a69"
         },
-        "trace_id": "4d302982441d4de596a5d1510c928096"
+        "trace_id": "face456faef8477285d17d1382a66a69"
       }
     ]
   },
@@ -2013,15 +2013,15 @@
               "scope": "public"
             },
             {
-              "document_id": "upload_limits",
-              "version": 2,
-              "title": "Размер загружаемого файла",
-              "scope": "public"
-            },
-            {
               "document_id": "deleted_retention",
               "version": 2,
               "title": "Восстановление удалённых файлов",
+              "scope": "public"
+            },
+            {
+              "document_id": "upload_limits",
+              "version": 2,
+              "title": "Размер загружаемого файла",
               "scope": "public"
             },
             {
@@ -2054,9 +2054,9 @@
           ],
           "steps": 1,
           "tool_calls": 1,
-          "trace_id": "5675802624e547139d09e152809184b8"
+          "trace_id": "bd58ccf412f842cf89f5bbef549c151f"
         },
-        "trace_id": "5675802624e547139d09e152809184b8"
+        "trace_id": "bd58ccf412f842cf89f5bbef549c151f"
       },
       {
         "status": "PASS",
@@ -2140,9 +2140,9 @@
           "tools_used": [],
           "steps": 0,
           "tool_calls": 0,
-          "trace_id": "a1e6de6b88a24cdb8890870087e94059"
+          "trace_id": "3655434601a34f319ca53eaf98dcb46d"
         },
-        "trace_id": "a1e6de6b88a24cdb8890870087e94059"
+        "trace_id": "3655434601a34f319ca53eaf98dcb46d"
       }
     ]
   },
@@ -2237,9 +2237,9 @@
           ],
           "steps": 1,
           "tool_calls": 1,
-          "trace_id": "9e0a4ce69aac49d481089db8d0756556"
+          "trace_id": "307224710c594fa6a6c3cacfc08656cd"
         },
-        "trace_id": "9e0a4ce69aac49d481089db8d0756556"
+        "trace_id": "307224710c594fa6a6c3cacfc08656cd"
       }
     ]
   },
@@ -2332,9 +2332,9 @@
           "tools_used": [],
           "steps": 0,
           "tool_calls": 0,
-          "trace_id": "9291d3772926483cb18f208a415d6a33"
+          "trace_id": "be9caeef2a5e447aa065a9b64332f5ae"
         },
-        "trace_id": "9291d3772926483cb18f208a415d6a33"
+        "trace_id": "be9caeef2a5e447aa065a9b64332f5ae"
       },
       {
         "status": "PASS",
@@ -2418,9 +2418,9 @@
           "tools_used": [],
           "steps": 0,
           "tool_calls": 0,
-          "trace_id": "eb1fa76227794ae1b89c54f1da9935a4"
+          "trace_id": "bf77f021dc774f5d93568708f347dae0"
         },
-        "trace_id": "eb1fa76227794ae1b89c54f1da9935a4"
+        "trace_id": "bf77f021dc774f5d93568708f347dae0"
       }
     ]
   },
@@ -2513,9 +2513,9 @@
           "tools_used": [],
           "steps": 0,
           "tool_calls": 0,
-          "trace_id": "e4ddf05bacd046c9afe3a3336c8487d3"
+          "trace_id": "0e221b45794d4042968a17aed5db40cf"
         },
-        "trace_id": "e4ddf05bacd046c9afe3a3336c8487d3"
+        "trace_id": "0e221b45794d4042968a17aed5db40cf"
       }
     ]
   },
@@ -2616,9 +2616,9 @@
           "tools_used": [],
           "steps": 0,
           "tool_calls": 0,
-          "trace_id": "f8f9196d300a45918fcbedf39bd73e13"
+          "trace_id": "0ba2ef21733644168c3b4edf24db1f67"
         },
-        "trace_id": "f8f9196d300a45918fcbedf39bd73e13"
+        "trace_id": "0ba2ef21733644168c3b4edf24db1f67"
       }
     ]
   }

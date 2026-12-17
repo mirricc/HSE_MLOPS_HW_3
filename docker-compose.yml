@@ -49,7 +49,7 @@ services:
       STATE_PATH: /app/data/service_state.json
       DATABASE_URL: postgresql://${POSTGRES_USER:-nimbus}:${POSTGRES_PASSWORD:-nimbus}@postgres:5432/${POSTGRES_DB:-nimbus}
     volumes:
-      - ./data:/app/data:ro
+      - ./data:/app/data
     ports:
       - "8001:8001"
     depends_on:
@@ -73,7 +73,7 @@ services:
       TRACES_PATH: /app/artifacts/traces.jsonl
       DATABASE_URL: postgresql://${POSTGRES_USER:-nimbus}:${POSTGRES_PASSWORD:-nimbus}@postgres:5432/${POSTGRES_DB:-nimbus}
     volumes:
-      - ./data:/app/data:ro
+      - ./data:/app/data
       - ./artifacts:/app/artifacts
     ports:
       - "8000:8000"

@@ -2,15 +2,14 @@ from __future__ import annotations
 
 import json
 import os
-import uuid
 from pathlib import Path
-from typing import Any
 
 from fastapi import FastAPI, Header, HTTPException, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 STATE_PATH = Path(os.getenv("STATE_PATH", "/app/data/service_state.json"))
+TICKETS_STORE = Path(os.getenv("TICKETS_STORE", "/app/data/tickets_state.json"))
 
 app = FastAPI(title="NimbusDesk domain service")
 
@@ -29,10 +28,32 @@ class _State:
         self.accounts = {a["tenant_id"]: a for a in raw["accounts"]}
         self.service_statuses = raw["service_statuses"]
         self.tickets = {t["ticket_id"]: t for t in raw["tickets"]}
-        self.idempotency = {}
+
+        if TICKETS_STORE.exists():
+            try:
+                extra = json.loads(TICKETS_STORE.read_text(encoding="utf-8"))
+                for t in extra.get("tickets", []):
+                    self.tickets.setdefault(t["ticket_id"], t)
+                self.idempotency = extra.get("idempotency", {})
+            except Exception as e:
+                print(f"tickets_store load failed: {e}")
+
+    def persist(self) -> None:
+        seed_ids = {"T100", "T101", "T200"}
+        new_tickets = [t for tid, t in self.tickets.items() if tid not in seed_ids]
+        TICKETS_STORE.parent.mkdir(parents=True, exist_ok=True)
+        TICKETS_STORE.write_text(
+            json.dumps(
+                {"tickets": new_tickets, "idempotency": self.idempotency},
+                ensure_ascii=False, indent=2,
+            ),
+            encoding="utf-8",
+        )
 
     def reset(self) -> None:
         self.load()
+        if TICKETS_STORE.exists():
+            TICKETS_STORE.unlink()
 
 
 state = _State()
@@ -91,6 +112,14 @@ def get_service_status(
     return items
 
 
+@app.get("/tickets")
+def list_tickets(user_id: str = Query(...)) -> list[dict]:
+    ident = state.identities.get(user_id)
+    if not ident:
+        raise HTTPException(status_code=404, detail="identity not found")
+    return [t for t in state.tickets.values() if t["user_id"] == user_id]
+
+
 @app.get("/tickets/{ticket_id}")
 def get_ticket(ticket_id: str, user_id: str = Query(...)) -> dict:
     ticket = state.tickets.get(ticket_id)
@@ -138,4 +167,5 @@ def create_ticket(
     }
     state.tickets[ticket["ticket_id"]] = ticket
     state.idempotency[idempotency_key] = ticket
+    state.persist()
     return JSONResponse(content=ticket, status_code=201)
