@@ -60,29 +60,48 @@ async def run_level(concurrency: int, total: int) -> dict:
     latencies = [r["latency"] for r in results if r["ok"]]
     errors = sum(1 for r in results if not r["ok"])
     latencies.sort()
-    p50 = latencies[len(latencies) // 2] if latencies else 0
-    p95 = latencies[int(len(latencies) * 0.95)] if latencies else 0
+    n = len(latencies)
+    p50 = latencies[n // 2] if latencies else 0
+    p95 = latencies[min(n - 1, int(n * 0.95))] if latencies else 0
+    ci_low = ci_high = None
+    if n >= 2:
+        import math
+
+        delta = 1.96 * math.sqrt(n * 0.95 * 0.05)
+        lo = max(0, int(n * 0.95 - delta))
+        hi = min(n - 1, int(n * 0.95 + delta))
+        ci_low = round(latencies[lo], 3)
+        ci_high = round(latencies[hi], 3)
     return {
         "config": CONFIG_NAME,
         "concurrency": concurrency,
         "total": total,
         "duration_s": round(duration, 2),
         "rps": round(total / duration, 3) if duration else 0,
-        "ok": len(latencies),
+        "ok": n,
         "errors": errors,
+        "success_rate": round(n / total, 4) if total else 0,
         "error_rate": round(errors / total, 4),
         "latency_p50_s": round(p50, 3),
         "latency_p95_s": round(p95, 3),
+        "p95_ci95_s": [ci_low, ci_high],
+        "sample_note": "small sample: p95 is order-statistic, CI wide" if n < 30 else "n>=30",
     }
 
 
 async def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--total", type=int, default=12,
-                    help="запросов на уровень (по умолчанию 12)")
+    ap.add_argument("--total", type=int, default=30,
+                    help="запросов на уровень (по умолчанию 30)")
     ap.add_argument("--concurrency", type=int, default=None,
                     help="уровень параллелизма (по умолчанию 1,4,8)")
+    ap.add_argument("--warmup", type=int, default=2,
+                    help="прогревочных запросов перед уровнями (не входят в метрики)")
     args = ap.parse_args()
+
+    if args.warmup > 0:
+        print(f"\n=== warmup: {args.warmup} requests (excluded from metrics) ===", flush=True)
+        await run_level(1, args.warmup)
 
     levels = (args.concurrency,) if args.concurrency else (1, 4, 8)
     summary = []

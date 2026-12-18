@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+import threading
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -12,14 +14,32 @@ from pydantic import BaseModel
 
 import memory as memory_store
 import proposals as proposal_store
+import sessions as session_store
 import telemetry
 import config as app_config
 from agent import run_agent
 from rag import search as rag_search
 from fastapi.responses import PlainTextResponse, StreamingResponse
 from agent import run_agent, run_agent_stream
+import agent as agent_module
 
 DOMAIN_URL = os.getenv("DOMAIN_URL", "http://domain:8001")
+MAX_CONCURRENCY = int(app_config.LIMITS.get("max_concurrency", 4))
+_chat_sem = threading.BoundedSemaphore(MAX_CONCURRENCY)
+_session_locks: dict[str, threading.Lock] = {}
+_session_locks_guard = threading.Lock()
+
+
+def _session_lock(key: str) -> threading.Lock:
+    with _session_locks_guard:
+        if key not in _session_locks:
+            _session_locks[key] = threading.Lock()
+        return _session_locks[key]
+
+
+def _request_hash(user_id: str, session: str, text: str) -> str:
+    payload = json.dumps([user_id, session, text], ensure_ascii=False)
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
 # ---------- lifespan ----------
@@ -35,6 +55,10 @@ async def lifespan(app: FastAPI):
         proposal_store.ensure_schema()
     except Exception as e:
         print(f"proposals schema init failed: {e}")
+    try:
+        session_store.ensure_schema()
+    except Exception as e:
+        print(f"sessions schema init failed: {e}")
     yield
     # shutdown: ничего не делаем
 
@@ -85,6 +109,7 @@ class ChatRequest(BaseModel):
     user_id: str
     session: str = "s1"
     text: str
+    idempotency_key: str | None = None
 
 
 class ChatResponse(BaseModel):
@@ -95,11 +120,7 @@ class ChatResponse(BaseModel):
     tool_calls: int = 0
     trace_id: str | None = None
     config_version: str | None = None
-
-
-# ---------- in-memory сессии ----------
-
-_sessions: dict[str, list[dict]] = {}
+    error: str | None = None
 
 
 def _get_identity(user_id: str) -> dict:
@@ -149,6 +170,17 @@ def debug_search(
     return {"query": q, "hits": rag_search(q, tenant_id=tenant_id, role=role, top_k=top_k)}
 
 
+class FaultBody(BaseModel):
+    mode: str | None = None
+    count: int = 1
+
+
+@app.post("/debug/fault")
+def debug_fault(body: FaultBody) -> dict:
+    agent_module.set_fault(body.mode, body.count)
+    return {"status": "ok", "mode": body.mode, "count": body.count}
+
+
 # ---------- memory ----------
 
 @app.post("/memory/remember")
@@ -182,6 +214,11 @@ def memory_list(user_id: str, limit: int = 20) -> dict:
 @app.post("/memory/reset")
 def memory_reset(body: MemoryReset) -> dict:
     return memory_store.reset(body.user_id)
+
+
+@app.post("/memory/reindex")
+def memory_reindex(user_id: str | None = None) -> dict:
+    return memory_store.reindex(user_id)
 
 
 # ---------- proposals ----------
@@ -227,10 +264,29 @@ def proposal_reset(user_id: str | None = None, session: str | None = None) -> di
 
 @app.post("/chat", response_model=ChatResponse)
 def chat(req: ChatRequest) -> ChatResponse:
+    req_hash = _request_hash(req.user_id, req.session, req.text)
+    if req.idempotency_key:
+        existing = session_store.get_idempotent(req.idempotency_key)
+        if existing:
+            if (
+                existing["user_id"] != req.user_id
+                or existing["session"] != req.session
+                or existing["request_hash"] != req_hash
+            ):
+                raise HTTPException(status_code=409, detail="idempotency_key_conflict")
+            return ChatResponse(**existing["response"])
+
+    if not _chat_sem.acquire(blocking=False):
+        telemetry.record_metric("agent_requests_total", 1)
+        telemetry.record_metric("agent_requests_error", 1)
+        raise HTTPException(status_code=429, detail="too_many_concurrent_requests")
+    lock = _session_lock(f"{req.user_id}:{req.session}")
+    if not lock.acquire(blocking=False):
+        _chat_sem.release()
+        raise HTTPException(status_code=409, detail="session_busy")
     try:
         ident = _get_identity(req.user_id)
-        key = f"{req.user_id}:{req.session}"
-        history = _sessions.get(key, [])
+        history = session_store.get_history(req.user_id, req.session, limit=20)
         result = run_agent(
             user_id=req.user_id,
             tenant_id=ident["tenant_id"],
@@ -239,47 +295,97 @@ def chat(req: ChatRequest) -> ChatResponse:
             session=req.session,
             history=history,
         )
-        history = history + [
-            {"role": "user", "content": req.text},
-            {"role": "assistant", "content": result["text"]},
-        ]
-        _sessions[key] = history[-20:]
+        session_store.append(
+            req.user_id,
+            req.session,
+            [
+                {"role": "user", "content": req.text},
+                {"role": "assistant", "content": result["text"]},
+            ],
+        )
+        if req.idempotency_key:
+            session_store.save_idempotent(
+                req.idempotency_key, req.user_id, req.session, req_hash, result
+            )
         return ChatResponse(**result)
+    except HTTPException:
+        raise
     except Exception:
         telemetry.record_metric("agent_requests_total", 1)
         telemetry.record_metric("agent_requests_error", 1)
         raise
+    finally:
+        lock.release()
+        _chat_sem.release()
+
 
 @app.post("/chat/stream")
 def chat_stream(req: ChatRequest):
-    ident = _get_identity(req.user_id)
-    key = f"{req.user_id}:{req.session}"
-    history = _sessions.get(key, [])
+    if req.idempotency_key:
+        existing = session_store.get_idempotent(req.idempotency_key)
+        if existing:
+            raise HTTPException(status_code=409, detail="stream_not_resumable")
+    if not _chat_sem.acquire(blocking=False):
+        raise HTTPException(status_code=429, detail="too_many_concurrent_requests")
+    lock = _session_lock(f"{req.user_id}:{req.session}")
+    if not lock.acquire(blocking=False):
+        _chat_sem.release()
+        raise HTTPException(status_code=409, detail="session_busy")
+    try:
+        ident = _get_identity(req.user_id)
+    except Exception:
+        lock.release()
+        _chat_sem.release()
+        raise
+    history = session_store.get_history(req.user_id, req.session, limit=20)
+    req_hash = _request_hash(req.user_id, req.session, req.text)
 
     def event_gen():
         final_text = ""
         final_meta: dict = {}
-        for ev in run_agent_stream(
-            user_id=req.user_id,
-            tenant_id=ident["tenant_id"],
-            role=ident["role"],
-            text=req.text,
-            session=req.session,
-            history=history,
-        ):
-            if ev.get("type") == "token":
-                final_text += ev["text"]
-            elif ev.get("type") == "done":
-                final_meta = ev
-            yield f"data: {json.dumps(ev, ensure_ascii=False)}\n\n"
+        try:
+            for ev in run_agent_stream(
+                user_id=req.user_id,
+                tenant_id=ident["tenant_id"],
+                role=ident["role"],
+                text=req.text,
+                session=req.session,
+                history=history,
+            ):
+                if ev.get("type") == "token":
+                    final_text += ev["text"]
+                elif ev.get("type") == "done":
+                    final_meta = ev
+                yield f"data: {json.dumps(ev, ensure_ascii=False)}\n\n"
 
-        if final_meta:
-            _sessions[key] = (
-                history + [
-                    {"role": "user", "content": req.text},
-                    {"role": "assistant", "content": final_text},
-                ]
-            )[-20:]
+            if final_meta:
+                session_store.append(
+                    req.user_id,
+                    req.session,
+                    [
+                        {"role": "user", "content": req.text},
+                        {"role": "assistant", "content": final_text},
+                    ],
+                )
+                if req.idempotency_key:
+                    resp = {
+                        "text": final_text,
+                        "sources": final_meta.get("sources", []),
+                        "tools_used": final_meta.get("tools_used", []),
+                        "steps": final_meta.get("steps", 0),
+                        "tool_calls": final_meta.get("tool_calls", 0),
+                        "trace_id": final_meta.get("trace_id"),
+                        "config_version": final_meta.get("config_version"),
+                    }
+                    session_store.save_idempotent(
+                        req.idempotency_key, req.user_id, req.session, req_hash, resp
+                    )
+        except GeneratorExit:
+            telemetry.record_metric("agent_requests_cancelled", 1)
+            raise
+        finally:
+            lock.release()
+            _chat_sem.release()
 
     return StreamingResponse(event_gen(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache",
@@ -288,5 +394,4 @@ def chat_stream(req: ChatRequest):
 
 @app.post("/reset_sessions")
 def reset_sessions() -> dict:
-    _sessions.clear()
-    return {"status": "ok"}
+    return session_store.reset()

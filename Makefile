@@ -2,6 +2,7 @@ SHELL := /bin/bash
 COMPOSE := docker compose
 CONFIG ?= candidate
 CONCURRENCY ?= 4
+TOTAL ?= 30
 CASES_PATH ?= data/cases_dev.jsonl
 OUT_NAME ?=
 TRACES_NAME ?=
@@ -16,6 +17,7 @@ down:
 
 clean:
 	$(COMPOSE) --profile app down -v
+	rm -f data/tickets_state.json
 
 ps:
 	$(COMPOSE) ps
@@ -28,17 +30,19 @@ health:
 	@$(COMPOSE) exec -T postgres pg_isready -U $${POSTGRES_USER:-nimbus} -d $${POSTGRES_DB:-nimbus}
 	@echo "== qdrant =="
 	@curl -fsS http://localhost:6333/healthz >/dev/null && echo OK
-	@echo "== ollama =="
-	@curl -fsS http://localhost:11434/api/tags >/dev/null && echo OK
 	@echo "== domain =="
 	@curl -fsS http://localhost:8001/health && echo
+	@echo "== app =="
+	@curl -fsS http://localhost:8000/health && echo
+	@echo "== LLM =="
+	@curl -fsS http://localhost:11434/api/tags >/dev/null && echo "ollama reachable"
 
 pull-models:
 	$(COMPOSE) exec -T ollama ollama pull $${EMBED_MODEL:-nomic-embed-text}
 	$(COMPOSE) exec -T ollama ollama pull $${LLM_MODEL:-qwen2.5:3b}
 
 seed:
-	$(COMPOSE) run --rm app python seed.py
+	$(COMPOSE) --profile app run --rm app python seed.py
 
 app-up:
 	$(COMPOSE) --profile app up -d --build app
@@ -82,4 +86,4 @@ load:
 	  -e APP_URL=http://app:8000 \
 	  -e CONFIG=$(CONFIG) \
 	  -e OUT_NAME=$(if $(OUT_NAME),$(OUT_NAME),load_$(CONFIG).json) \
-	  app python /app/eval/load_test.py --total 12 --concurrency $(CONCURRENCY)
+	  app python /app/eval/load_test.py --total $(TOTAL) --concurrency $(CONCURRENCY) --warmup 2

@@ -118,6 +118,8 @@ def list_tickets(user_id: str = Query(...)) -> list[dict]:
     ident = state.identities.get(user_id)
     if not ident:
         raise HTTPException(status_code=404, detail="identity not found")
+    if ident.get("role") == "operator":
+        return [t for t in state.tickets.values() if t["tenant_id"] == ident["tenant_id"]]
     return [t for t in state.tickets.values() if t["user_id"] == user_id]
 
 
@@ -128,7 +130,10 @@ def get_ticket(ticket_id: str, user_id: str = Query(...)) -> dict:
         raise HTTPException(status_code=404, detail="ticket not found")
     ident = state.identities.get(user_id)
     is_operator = ident and ident.get("role") == "operator"
-    if not is_operator and ticket["user_id"] != user_id:
+    if is_operator:
+        if ticket["tenant_id"] != ident["tenant_id"]:
+            raise HTTPException(status_code=404, detail="ticket not found")
+    elif ticket["user_id"] != user_id:
         raise HTTPException(status_code=404, detail="ticket not found")
     return ticket
 

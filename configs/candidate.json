@@ -13,6 +13,8 @@
     "max_steps": 5,
     "max_history": 10,
     "max_tool_calls": 10,
-    "max_total_tokens": 20000
+    "max_total_tokens": 20000,
+    "max_request_seconds": 180,
+    "max_concurrency": 4
   }
 }

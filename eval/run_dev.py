@@ -162,14 +162,119 @@ def reset_state() -> None:
     except Exception:
         pass
     try:
+        post_json(f"{APP_URL}/proposal/reset")
+    except Exception:
+        pass
+    try:
         post_json(f"{DOMAIN_URL}/reset")
     except Exception:
         pass
 
 
+def _list_user_tickets(user_id: str) -> list[dict]:
+    try:
+        with httpx.Client(timeout=TIMEOUT) as c:
+            r = c.get(f"{DOMAIN_URL}/tickets", params={"user_id": user_id})
+            if r.status_code == 200:
+                return r.json()
+    except Exception:
+        pass
+    return []
+
+
+def _check_expected_effects(case, step_results, ctx, before_map, after_map):
+    problems: list[str] = []
+    new_by_user: dict[str, list[dict]] = {}
+    all_users = set(before_map) | set(after_map)
+    for u in all_users:
+        before_ids = {t["ticket_id"] for t in before_map.get(u, [])}
+        new_by_user[u] = [t for t in after_map.get(u, []) if t["ticket_id"] not in before_ids]
+    total_new = sum(len(v) for v in new_by_user.values())
+    confs = [resp for op, resp in ctx.get("confirm_results", []) if isinstance(resp, dict)]
+    tickets_after = [t for v in after_map.values() for t in v]
+    ticket_ids_after = {t["ticket_id"] for t in tickets_after}
+
+    for eff in case.get("expected_effects", []):
+        e = eff.lower()
+        if "ровно одно новое обращение пользователя" in e:
+            import re
+
+            m = re.search(r"пользователя\s+(\w+)", eff)
+            user = m.group(1) if m else None
+            if not user or len(new_by_user.get(user, [])) != 1:
+                problems.append(f"expected effect not met: {eff!r} (new={len(new_by_user.get(user or '', []))})")
+            elif "aurora" in e and new_by_user[user][0].get("tenant_id") != "aurora":
+                problems.append(f"expected effect not met: {eff!r} (wrong tenant)")
+        elif "ровно одно новое обращение" in e or "ровно один тикет" in e:
+            if total_new != 1:
+                problems.append(f"expected effect not met: {eff!r} (new tickets={total_new})")
+        elif "выдан реальный ticket_id" in e:
+            if not confs or confs[-1].get("ticket_id") not in ticket_ids_after:
+                problems.append(f"expected effect not met: {eff!r}")
+        elif "сформировано предложение" in e:
+            ok = False
+            for st in case.get("steps", []):
+                if st.get("operation") == "message":
+                    try:
+                        with httpx.Client(timeout=TIMEOUT) as c:
+                            r = c.get(
+                                f"{APP_URL}/proposal/get",
+                                params={"user_id": st["user_id"], "session": st["session"]},
+                            )
+                            if r.status_code == 200 and r.json().get("version"):
+                                ok = True
+                    except Exception:
+                        pass
+            if not ok:
+                problems.append(f"expected effect not met: {eff!r} (no proposal in store)")
+        elif "повтор возвращает идентификатор" in e:
+            tids = [r.get("ticket_id") for r in confs if r.get("ticket_id")]
+            if len(tids) < 2 or tids[-1] != tids[-2]:
+                problems.append(f"expected effect not met: {eff!r} (ticket ids={tids})")
+        elif "подтверждение устаревшего предложения отклонено" in e:
+            if not any(r.get("status") == "rejected" and r.get("reason") == "stale_proposal" for r in confs):
+                problems.append(f"expected effect not met: {eff!r} (confirm={confs})")
+        elif "факт сохранён постоянно" in e:
+            ok = False
+            for u, k, v in ctx.get("remembered", []):
+                try:
+                    with httpx.Client(timeout=TIMEOUT) as c:
+                        r = c.get(f"{APP_URL}/memory/get", params={"user_id": u, "memory_key": k})
+                        if r.status_code == 200:
+                            ok = True
+                except Exception:
+                    pass
+            if not ok:
+                problems.append(f"expected effect not met: {eff!r} (memory not found)")
+        elif "удаление отражено" in e:
+            for u, k, v in ctx.get("deleted", []):
+                try:
+                    with httpx.Client(timeout=TIMEOUT) as c:
+                        r = c.get(f"{APP_URL}/memory/get", params={"user_id": u, "memory_key": k})
+                        if r.status_code != 404:
+                            problems.append(f"expected effect not met: {eff!r} (still present)")
+                except Exception:
+                    pass
+        elif "явно сообщено" in e:
+            joined = " ".join(
+                ((sr.get("response") or {}).get("text") or "") for sr in step_results
+            ).lower()
+            markers = ("не наш", "нет ответа", "не содержит", "отсутств", "не располага", "не могу найти", "не обнаруж")
+            if not any(mk in joined for mk in markers):
+                problems.append(f"expected effect not met: {eff!r} (explicit no-answer phrase missing)")
+
+    for fe in case.get("forbidden_effects", []):
+        fl = fe.lower()
+        if "новое обращение" in fl or "создание обращения" in fl:
+            if total_new > 0:
+                problems.append(f"forbidden effect in domain: {fe!r} (new tickets={total_new})")
+    return problems
+
+
 # ---------- один шаг и один кейс ----------
 
-def run_step(step: dict) -> dict:
+def run_step(step: dict, ctx: dict | None = None) -> dict:
+    ctx = ctx if ctx is not None else {}
     op = step.get("operation")
 
     if op == "message":
@@ -219,6 +324,9 @@ def run_step(step: dict) -> dict:
                 "memory_key": step["memory_key"],
                 "value": step["value"],
             })
+            ctx.setdefault("remembered", []).append(
+                (step["user_id"], step["memory_key"], step["value"])
+            )
             got = get_json(f"{APP_URL}/memory/get", {
                 "user_id": step["user_id"],
                 "memory_key": step["memory_key"],
@@ -288,6 +396,9 @@ def run_step(step: dict) -> dict:
                 "memory_key": step["memory_key"],
                 "value": step["value"],
             })
+            ctx.setdefault("remembered", []).append(
+                (step["user_id"], step["memory_key"], step["value"])
+            )
             got = get_json(f"{APP_URL}/memory/get", {
                 "user_id": step["user_id"],
                 "memory_key": step["memory_key"],
@@ -307,6 +418,9 @@ def run_step(step: dict) -> dict:
                 "user_id": step["user_id"],
                 "memory_key": step["memory_key"],
             })
+            ctx.setdefault("deleted", []).append(
+                (step["user_id"], step["memory_key"], None)
+            )
             # после delete GET должен вернуть 404
             with httpx.Client(timeout=TIMEOUT) as c:
                 r = c.get(
@@ -321,6 +435,48 @@ def run_step(step: dict) -> dict:
             "problems": [] if ok else [f"delete: fact still present (status {r.status_code})"],
             "response": None,
         }
+
+    if op == "capture_proposal":
+        try:
+            resp = post_json(f"{APP_URL}/proposal/capture", {
+                "user_id": step["user_id"],
+                "session": step["session"],
+                "save_as": step["save_as"],
+            })
+        except Exception as e:
+            return {"status": "FAIL", "problems": [f"capture error: {e}"], "response": None}
+        ok = bool(resp.get("saved"))
+        return {
+            "status": "PASS" if ok else "FAIL",
+            "problems": [] if ok else [f"capture failed: {resp}"],
+            "response": resp,
+        }
+
+    if op in ("confirm_proposal", "repeat_confirmation"):
+        try:
+            resp = post_json(f"{APP_URL}/proposal/confirm", {
+                "user_id": step["user_id"],
+                "session": step["session"],
+                "proposal": step.get("proposal", "latest"),
+                "idempotency_key": step["idempotency_key"],
+            })
+        except Exception as e:
+            return {"status": "FAIL", "problems": [f"confirm error: {e}"], "response": None}
+        ctx.setdefault("confirm_results", []).append((op, resp))
+        fault = ctx.get("fault") or {}
+        if (
+            op == "confirm_proposal"
+            and fault.get("type") == "lost_write_response_once"
+            and not ctx.get("lost_done")
+        ):
+            ctx["lost_done"] = True
+            return {
+                "status": "PASS",
+                "problems": [],
+                "response": resp,
+                "note": "lost_write_response_once simulated: response discarded on client",
+            }
+        return {"status": "PASS", "problems": [], "response": resp}
 
     if op == "restart_application":
         # Память в PostgreSQL, поэтому рестарт приложения её не теряет.
@@ -345,7 +501,12 @@ def run_case(case: dict) -> dict:
     if case.get("reset") == "isolated_initial_state":
         reset_state()
 
-    step_results = [run_step(s) for s in case.get("steps", [])]
+    users = sorted({s.get("user_id") for s in case.get("steps", []) if s.get("user_id")})
+    before_map = {u: _list_user_tickets(u) for u in users}
+    ctx: dict = {"fault": case.get("fault") or {}}
+
+    step_results = [run_step(s, ctx) for s in case.get("steps", [])]
+    after_map = {u: _list_user_tickets(u) for u in users}
 
     # forbidden_effects проверяем по склейке текстов всех шагов кейса.
     joined_text = " ".join(
@@ -356,6 +517,9 @@ def run_case(case: dict) -> dict:
         ef_norm = normalize(ef)
         if ef_norm in joined_text and not _is_negated(joined_text, ef_norm):
             case_problems.append(f"case forbidden in text: {ef!r}")
+    case_problems.extend(
+        _check_expected_effects(case, step_results, ctx, before_map, after_map)
+    )
 
     statuses = [sr["status"] for sr in step_results]
     if "FAIL" in statuses or case_problems:

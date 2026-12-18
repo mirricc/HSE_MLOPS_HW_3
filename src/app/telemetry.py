@@ -21,16 +21,22 @@ _current_span_id: str | None = None
 _metrics: dict[str, float] = {
     "agent_ttft_seconds_sum": 0.0,
     "agent_ttft_count": 0,
+    "agent_llm_ttft_seconds_sum": 0.0,
+    "agent_llm_ttft_count": 0,
     "agent_requests_total": 0,
     "agent_requests_ok": 0,
     "agent_requests_error": 0,
+    "agent_requests_cancelled": 0,
+    "agent_requests_timeout": 0,
     "agent_llm_calls_total": 0,
+    "agent_llm_retries_total": 0,
     "agent_llm_duration_seconds_sum": 0.0,
     "agent_llm_tokens_input": 0,
     "agent_llm_tokens_output": 0,
     "agent_tool_calls_total": 0,
     "agent_tool_calls_ok": 0,
     "agent_tool_calls_error": 0,
+    "agent_budget_exceeded_total": 0,
     "agent_rag_searches_total": 0,
     "agent_cost_usd_total": 0.0,
 }
@@ -82,6 +88,11 @@ def _write_span(span: Span) -> None:
 def record_ttft(seconds: float) -> None:
     record_metric("agent_ttft_seconds_sum", seconds)
     record_metric("agent_ttft_count", 1)
+
+
+def record_llm_ttft(seconds: float) -> None:
+    record_metric("agent_llm_ttft_seconds_sum", seconds)
+    record_metric("agent_llm_ttft_count", 1)
 
 @contextmanager
 def span(
@@ -158,7 +169,15 @@ def metrics_text() -> str:
         "# HELP agent_ttft_seconds Time to first token (seconds)",
         "# TYPE agent_ttft_seconds summary",
         f"agent_ttft_seconds_sum {m.get('agent_ttft_seconds_sum', 0.0):.3f}",
-        f"agent_ttft_seconds_count {int(m.get('agent_ttft_count', 0))}",        
+        f"agent_ttft_seconds_count {int(m.get('agent_ttft_count', 0))}",
+        "# HELP agent_llm_ttft_seconds Time to first chunk per LLM call",
+        "# TYPE agent_llm_ttft_seconds summary",
+        f"agent_llm_ttft_seconds_sum {m.get('agent_llm_ttft_seconds_sum', 0.0):.3f}",
+        f"agent_llm_ttft_seconds_count {int(m.get('agent_llm_ttft_count', 0))}",
+        f"agent_llm_retries_total {int(m.get('agent_llm_retries_total', 0))}",
+        f"agent_budget_exceeded_total {int(m.get('agent_budget_exceeded_total', 0))}",
+        f"agent_requests_cancelled {int(m.get('agent_requests_cancelled', 0))}",
+        f"agent_requests_timeout {int(m.get('agent_requests_timeout', 0))}",
         f'agent_llm_tokens_total{{kind="input"}} {int(m["agent_llm_tokens_input"])}',
         f'agent_llm_tokens_total{{kind="output"}} {int(m["agent_llm_tokens_output"])}',
         "# HELP agent_tool_calls_total Total tool calls",

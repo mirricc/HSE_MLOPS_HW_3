@@ -10,9 +10,18 @@ def test_account_isolation(client, domain):
 
 
 def test_ticket_isolation(client, domain):
+    # чужой тикет недоступен обычному пользователю
     r = client.get(f"{domain}/tickets/T200", params={"user_id": "alice"})
     assert r.status_code == 404
+    # оператор aurora не может читать тикет borealis
     r = client.get(f"{domain}/tickets/T200", params={"user_id": "olga"})
+    assert r.status_code == 404
+    # оператор читает обращения своей организации
+    r = client.get(f"{domain}/tickets/T100", params={"user_id": "olga"})
+    assert r.status_code == 200
+    assert r.json()["tenant_id"] == "aurora"
+    # пользователь видит своё обращение
+    r = client.get(f"{domain}/tickets/T100", params={"user_id": "alice"})
     assert r.status_code == 200
 
 

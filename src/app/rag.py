@@ -11,6 +11,7 @@ QDRANT_URL = os.getenv("QDRANT_URL", "http://qdrant:6333")
 OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://ollama:11434")
 EMBED_MODEL = os.getenv("EMBED_MODEL", "nomic-embed-text")
 COLLECTION = "knowledge"
+INDEX_VERSION = os.getenv("INDEX_VERSION", "knowledge-v1")
 VECTOR_SIZE = 768  # nomic-embed-text
 
 
@@ -51,6 +52,7 @@ def index_documents(documents: list[dict[str, Any]]) -> int:
                 payload={
                     "document_id": doc["document_id"],
                     "version": doc["version"],
+                    "chunk_id": f"{doc['document_id']}:v{doc['version']}:c0",
                     "title": doc["title"],
                     "scope": doc["scope"],
                     "tenant_id": doc.get("tenant_id"),
@@ -99,6 +101,9 @@ def search(
         {
             "score": h.score,
             "document_id": h.payload["document_id"],
+            "chunk_id": h.payload.get(
+                "chunk_id", f"{h.payload['document_id']}:v{h.payload['version']}:c0"
+            ),
             "title": h.payload["title"],
             "version": h.payload["version"],
             "scope": h.payload["scope"],
